@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import socket from "./socket";
 
 const MATCH_ID = "6b2bf53ad9631aa55d2b5b9f";
-const API_URL = "http://localhost:5000";
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 function LiveMatch() {
   const [connected, setConnected] = useState(socket.connected);
@@ -21,6 +21,7 @@ function LiveMatch() {
   const [sending, setSending] = useState(false);
 
   const [predictions, setPredictions] = useState([]);
+  const [leaderboard, setLeaderboard] = useState([]);
   const [selectedBucket, setSelectedBucket] = useState("6-10");
   const [predictionMessage, setPredictionMessage] = useState("");
   const [submittingPrediction, setSubmittingPrediction] = useState(false);
@@ -28,20 +29,33 @@ function LiveMatch() {
   useEffect(() => {
     const loadData = async () => {
       try {
-        const [matchResponse, ballsResponse, chatResponse] =
-          await Promise.all([
-            fetch(`${API_URL}/api/matches/${MATCH_ID}`),
-            fetch(`${API_URL}/api/balls/${MATCH_ID}`),
-            fetch(`${API_URL}/api/chat/${MATCH_ID}`),
-          ]);
+        const [
+          matchResponse,
+          ballsResponse,
+          chatResponse,
+          leaderboardResponse,
+        ] = await Promise.all([
+          fetch(`${API_URL}/api/matches/${MATCH_ID}`),
+          fetch(`${API_URL}/api/balls/${MATCH_ID}`),
+          fetch(`${API_URL}/api/chat/${MATCH_ID}`),
+          fetch(`${API_URL}/api/leaderboard/${MATCH_ID}`),
+        ]);
 
-        if (!matchResponse.ok || !ballsResponse.ok || !chatResponse.ok) {
+        if (
+          !matchResponse.ok ||
+          !ballsResponse.ok ||
+          !chatResponse.ok ||
+          !leaderboardResponse.ok
+        ) {
           throw new Error("Unable to load match data");
         }
 
         const matchData = await matchResponse.json();
         const ballsData = await ballsResponse.json();
         const chatData = await chatResponse.json();
+        const leaderboardData = await leaderboardResponse.json();
+
+        setLeaderboard(leaderboardData.leaderboard || []);
 
         const match = matchData.match;
         const team = match[match.battingTeam];
@@ -71,6 +85,7 @@ function LiveMatch() {
 
     const onScoreUpdate = (match) => {
       const team = match[match.battingTeam];
+
       setScore(
         `${team.name}: ${team.score}/${team.wickets} (${match.currentOver}.${match.currentBall} overs)`
       );
@@ -91,7 +106,12 @@ function LiveMatch() {
     socket.on("score-update", onScoreUpdate);
     socket.on("new-message", onNewMessage);
 
-    socket.emit("join-match", MATCH_ID);
+    if (socket.connected) {
+      socket.emit("join-match", MATCH_ID);
+    } else {
+      socket.connect();
+    }
+
     loadData();
 
     return () => {
@@ -103,7 +123,6 @@ function LiveMatch() {
     };
   }, []);
 
-  // Login and load predictions
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoginMessage("");
@@ -126,9 +145,7 @@ function LiveMatch() {
       const predictionResponse = await fetch(
         `${API_URL}/api/predictions/${MATCH_ID}`,
         {
-          headers: {
-            Authorization: `Bearer ${data.token}`,
-          },
+          headers: { Authorization: `Bearer ${data.token}` },
         }
       );
 
@@ -144,7 +161,6 @@ function LiveMatch() {
     }
   };
 
-  // Submit prediction
   const handlePrediction = async () => {
     if (!token) {
       setPredictionMessage("Please login first.");
@@ -163,9 +179,7 @@ function LiveMatch() {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({
-            predictedBucket: selectedBucket,
-          }),
+          body: JSON.stringify({ predictedBucket: selectedBucket }),
         }
       );
 
@@ -184,6 +198,7 @@ function LiveMatch() {
         ) {
           return previous;
         }
+
         return [...previous, newPrediction];
       });
 
@@ -197,7 +212,6 @@ function LiveMatch() {
     }
   };
 
-  // Send chat message
   const handleSendMessage = async (e) => {
     e.preventDefault();
 
@@ -230,6 +244,7 @@ function LiveMatch() {
         if (previous.some((item) => item._id === data.chat._id)) {
           return previous;
         }
+
         return [...previous, data.chat];
       });
 
@@ -242,229 +257,357 @@ function LiveMatch() {
     }
   };
 
-  const styles = {
-    page: {
-      minHeight: "100vh",
-      background: "#f1f5f9",
-      padding: "24px",
-      fontFamily: "Arial, sans-serif",
-      color: "#172033",
-    },
-    container: {
-      maxWidth: "1000px",
-      margin: "auto",
-    },
-    card: {
-      background: "white",
-      padding: "20px",
-      borderRadius: "14px",
-      marginBottom: "20px",
-      boxShadow: "0 3px 12px rgba(0,0,0,0.06)",
-    },
-    input: {
-      width: "100%",
-      padding: "12px",
-      border: "1px solid #cbd5e1",
-      borderRadius: "8px",
-      boxSizing: "border-box",
-      marginBottom: "10px",
-      fontSize: "15px",
-    },
-    button: {
-      background: "#0f766e",
-      color: "white",
-      border: "none",
-      borderRadius: "8px",
-      padding: "12px 18px",
-      cursor: "pointer",
-      fontWeight: "bold",
-    },
+  const formatBall = (ball) => {
+    if (ball.isWicket) return "WICKET";
+    return `${ball.runs} runs`;
   };
 
   return (
-    <div style={styles.page}>
-      <div style={styles.container}>
-        <h1 style={{ color: "#0f766e" }}>🏏 Krikbuzz Live</h1>
-
-        <p>
-          Connection:{" "}
-          <strong style={{ color: connected ? "green" : "red" }}>
-            {connected ? "Connected" : "Disconnected"}
-          </strong>
-        </p>
-
-        <div style={styles.card}>
-          <h2>🇮🇳 India vs Australia 🇦🇺</h2>
-          <h1 style={{ color: "#0f766e" }}>{score}</h1>
-          {error && <p style={{ color: "red" }}>{error}</p>}
+    <div className="krikbuzz-page">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-icon">K</div>
+          <div>
+            <h1>KRIK<span>BUZZ</span></h1>
+            <small>THE LIVE CRICKET CENTRE</small>
+          </div>
         </div>
 
-        <div style={styles.card}>
-          <h2>🏏 Live Ball Updates</h2>
-          {balls.length === 0 ? (
-            <p>No ball updates yet.</p>
-          ) : (
-            balls.map((ball) => (
-              <p key={ball._id}>
-                Over {ball.over}.{ball.ball} - {ball.runs} runs
-                {ball.isWicket ? " - WICKET!" : ""}
-              </p>
-            ))
-          )}
+        <div className="connection-status">
+          <span className={`status-dot ${connected ? "online" : "offline"}`} />
+          {connected ? "LIVE CONNECTION" : "RECONNECTING"}
         </div>
+      </header>
 
-        {/* Prediction section */}
-        <div style={styles.card}>
-          <h2>🎯 Over Prediction</h2>
-          <p>Predict the total runs in the next over.</p>
-
-          {["0-5", "6-10", "11+"].map((bucket) => (
-            <button
-              key={bucket}
-              type="button"
-              onClick={() => setSelectedBucket(bucket)}
-              style={{
-                ...styles.button,
-                marginRight: "10px",
-                marginBottom: "10px",
-                background:
-                  selectedBucket === bucket ? "#0f766e" : "#64748b",
-              }}
-            >
-              {bucket} Runs
-            </button>
-          ))}
-
-          <br />
-
-          <button
-            style={{
-              ...styles.button,
-              opacity: !token || submittingPrediction ? 0.6 : 1,
-            }}
-            onClick={handlePrediction}
-            disabled={!token || submittingPrediction}
-          >
-            {submittingPrediction ? "Submitting..." : "Submit Prediction"}
-          </button>
-
-          {predictionMessage && <p>{predictionMessage}</p>}
-
-          <h3>My Predictions</h3>
-
-          {predictions.length === 0 ? (
-            <p>No predictions submitted yet.</p>
-          ) : (
-            predictions.map((prediction) => (
-              <p key={prediction._id}>
-                Over {prediction.over + 1}: {prediction.predictedBucket} runs
-                {" — "}
-                {prediction.status}
-              </p>
-            ))
-          )}
-        </div>
-
-        <div style={styles.card}>
-          <h2>🔐 Fan Login</h2>
-
-          {token ? (
-            <p style={{ color: "green" }}>
-              You are logged in. You can send chat messages and predictions.
-            </p>
-          ) : (
-            <form onSubmit={handleLogin}>
-              <input
-                style={styles.input}
-                type="email"
-                placeholder="Enter your email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-
-              <input
-                style={styles.input}
-                type="password"
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-
-              <button style={styles.button} type="submit">
-                Login
-              </button>
-            </form>
-          )}
-
-          {loginMessage && <p>{loginMessage}</p>}
-        </div>
-
-        <div style={styles.card}>
-          <h2>💬 Live Fan Chat</h2>
-
-          <div
-            style={{
-              background: "#f8fafc",
-              borderRadius: "10px",
-              padding: "12px",
-              minHeight: "160px",
-              maxHeight: "300px",
-              overflowY: "auto",
-              marginBottom: "15px",
-            }}
-          >
-            {chats.length === 0 ? (
-              <p>No messages yet. Be the first to chat!</p>
-            ) : (
-              chats.map((chat) => (
-                <div
-                  key={chat._id}
-                  style={{
-                    padding: "9px",
-                    marginBottom: "8px",
-                    background: "white",
-                    borderRadius: "8px",
-                  }}
-                >
-                  <strong>{chat.userId?.name || "Fan"}</strong>
-                  <p style={{ margin: "5px 0" }}>{chat.message}</p>
-                </div>
-              ))
-            )}
+      <main className="dashboard">
+        <section className="welcome-row">
+          <div>
+            <p className="eyebrow">MATCH CENTRE / LIVE COVERAGE</p>
+            <h2>Today's Match</h2>
+            <p className="muted">Follow every ball. Feel every moment.</p>
           </div>
 
-          <form onSubmit={handleSendMessage}>
-            <input
-              style={styles.input}
-              type="text"
-              placeholder="Write your message..."
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              maxLength={500}
-              disabled={!token || sending}
-            />
+          <span className="live-badge">
+            <span className="status-dot online" /> LIVE MATCH
+          </span>
+        </section>
 
-            <button
-              style={{
-                ...styles.button,
-                opacity: !token || sending ? 0.6 : 1,
-              }}
-              type="submit"
-              disabled={!token || sending}
-            >
-              {sending ? "Sending..." : "Send Message"}
-            </button>
-          </form>
+        <section className="score-card">
+          <div className="score-card-top">
+            <span>INTERNATIONAL CRICKET</span>
+            <span className="live-label">● LIVE</span>
+          </div>
 
-          {!token && (
-            <p style={{ color: "#64748b" }}>
-              Please login to participate in fan chat.
-            </p>
-          )}
+          <div className="match-teams">
+            <div className="team">
+              <div className="team-flag">🇮🇳</div>
+              <h3>INDIA</h3>
+              <span>IND</span>
+            </div>
+
+            <div className="score-middle">
+              <p>VS</p>
+              <div className="score-number">{score}</div>
+              <span className="match-venue">Mumbai · 20 Overs</span>
+            </div>
+
+            <div className="team">
+              <div className="team-flag">🇦🇺</div>
+              <h3>AUSTRALIA</h3>
+              <span>AUS</span>
+            </div>
+          </div>
+
+          {error && <p className="error-message">{error}</p>}
+
+          <div className="score-footer">
+            <span>🏏 Real-time score updates</span>
+            <span>
+              {connected ? "Socket connected" : "Waiting for connection"}
+            </span>
+          </div>
+        </section>
+
+        <div className="content-grid">
+          <div className="main-column">
+            <section className="panel">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">BALL BY BALL</p>
+                  <h2>Live Commentary</h2>
+                </div>
+                <span className="count-badge">{balls.length} BALLS</span>
+              </div>
+
+              <div className="ball-list">
+                {balls.length === 0 ? (
+                  <p className="empty-state">No ball updates yet.</p>
+                ) : (
+                  [...balls].reverse().map((ball) => (
+                    <div className="ball-item" key={ball._id}>
+                      <div
+                        className={`ball-number ${
+                          ball.isWicket ? "wicket" : ""
+                        }`}
+                      >
+                        {ball.over}.{ball.ball}
+                      </div>
+
+                      <div className="ball-details">
+                        <strong>
+                          Over {ball.over}.{ball.ball}
+                        </strong>
+                        <span>Ball update</span>
+                      </div>
+
+                      <span
+                        className={`run-badge ${
+                          ball.isWicket ? "wicket" : ""
+                        }`}
+                      >
+                        {formatBall(ball)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+
+            <section className="panel prediction-panel">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">MAKE YOUR CALL</p>
+                  <h2>Over Prediction</h2>
+                </div>
+                <span className="feature-icon">🎯</span>
+              </div>
+
+              <p className="muted">
+                How many runs will India score in the next over?
+              </p>
+
+              <div className="prediction-options">
+                {["0-5", "6-10", "11+"].map((bucket) => (
+                  <button
+                    key={bucket}
+                    type="button"
+                    className={`prediction-option ${
+                      selectedBucket === bucket ? "selected" : ""
+                    }`}
+                    onClick={() => setSelectedBucket(bucket)}
+                  >
+                    <strong>{bucket}</strong>
+                    <span>RUNS</span>
+                  </button>
+                ))}
+              </div>
+
+              <button
+                className="primary-button"
+                onClick={handlePrediction}
+                disabled={!token || submittingPrediction}
+              >
+                {submittingPrediction
+                  ? "SUBMITTING..."
+                  : "SUBMIT PREDICTION →"}
+              </button>
+
+              {predictionMessage && (
+                <p className="feedback-message">{predictionMessage}</p>
+              )}
+
+              <div className="prediction-history">
+                <h3>My Predictions</h3>
+
+                {predictions.length === 0 ? (
+                  <p className="empty-state">
+                    No predictions submitted yet.
+                  </p>
+                ) : (
+                  predictions.map((prediction) => (
+                    <div className="history-item" key={prediction._id}>
+                      <span>Over {prediction.over + 1}</span>
+                      <strong>{prediction.predictedBucket} runs</strong>
+                      <span className="pending-badge">
+                        {prediction.status}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+
+          <aside className="side-column">
+            <section className="panel leaderboard-panel">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">TOP FANS</p>
+                  <h2>🏆 Leaderboard</h2>
+                </div>
+
+                <span className="count-badge">
+                  {leaderboard.length} PLAYERS
+                </span>
+              </div>
+
+              {leaderboard.length === 0 ? (
+                <p className="empty-state">
+                  No leaderboard entries yet.
+                </p>
+              ) : (
+                <div className="leaderboard-list">
+                  {leaderboard.map((player, index) => (
+                    <div
+                      className="leaderboard-item"
+                      key={player.userId || index}
+                    >
+                      <span className="leaderboard-rank">
+                        {index === 0
+                          ? "🥇"
+                          : index === 1
+                          ? "🥈"
+                          : index === 2
+                          ? "🥉"
+                          : `#${index + 1}`}
+                      </span>
+
+                      <div className="leaderboard-player">
+                        <strong>{player.name}</strong>
+                        <span>
+                          {player.predictionsCount} predictions
+                        </span>
+                      </div>
+
+                      <strong className="leaderboard-points">
+                        {player.totalPoints} pts
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="panel login-panel">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">FAN ACCOUNT</p>
+                  <h2>Welcome, Fan!</h2>
+                </div>
+                <span className="feature-icon">🔐</span>
+              </div>
+
+              {token ? (
+                <div className="logged-in">
+                  <div className="success-icon">✓</div>
+                  <strong>You are logged in!</strong>
+                  <p className="muted">
+                    You can send chat messages and predictions.
+                  </p>
+                </div>
+              ) : (
+                <form className="login-form" onSubmit={handleLogin}>
+                  <label>Email address</label>
+                  <input
+                    type="email"
+                    placeholder="Enter your email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                  />
+
+                  <label>Password</label>
+                  <input
+                    type="password"
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+
+                  <button className="primary-button" type="submit">
+                    LOGIN TO ACCOUNT →
+                  </button>
+                </form>
+              )}
+
+              {loginMessage && (
+                <p className="feedback-message">{loginMessage}</p>
+              )}
+            </section>
+
+            <section className="panel chat-panel">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">FAN COMMUNITY</p>
+                  <h2>Live Fan Chat</h2>
+                </div>
+                <span className="chat-online">● LIVE</span>
+              </div>
+
+              <div className="chat-messages">
+                {chats.length === 0 ? (
+                  <p className="empty-state">
+                    No messages yet. Start the conversation!
+                  </p>
+                ) : (
+                  chats.map((chat) => (
+                    <div className="chat-message" key={chat._id}>
+                      <div className="avatar">
+                        {(chat.userId?.name || "F")
+                          .charAt(0)
+                          .toUpperCase()}
+                      </div>
+
+                      <div className="chat-bubble">
+                        <strong>{chat.userId?.name || "Fan"}</strong>
+                        <p>{chat.message}</p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form className="chat-form" onSubmit={handleSendMessage}>
+                <input
+                  type="text"
+                  placeholder={
+                    token ? "Write your message..." : "Login to join chat"
+                  }
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  maxLength={500}
+                  disabled={!token || sending}
+                />
+
+                <button
+                  type="submit"
+                  disabled={!token || sending}
+                  aria-label="Send message"
+                >
+                  ➤
+                </button>
+              </form>
+
+              {!token && (
+                <p className="chat-hint">
+                  Please login to participate in fan chat.
+                </p>
+              )}
+            </section>
+          </aside>
         </div>
-      </div>
+
+        <footer className="footer">
+          <div className="brand footer-brand">
+            <div className="brand-icon">K</div>
+            <h3>KRIK<span>BUZZ</span></h3>
+          </div>
+
+          <p>Built for cricket fans, powered by technology.</p>
+          <span>© 2026 Krikbuzz Live</span>
+        </footer>
+      </main>
     </div>
   );
 }

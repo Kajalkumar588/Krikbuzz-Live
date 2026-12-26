@@ -1,3 +1,4 @@
+import "./App.css";
 import LiveMatch from "./LiveMatch";
 
 function App() {
