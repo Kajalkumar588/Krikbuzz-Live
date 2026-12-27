@@ -366,7 +366,7 @@ function LiveMatch() {
                   <p className="eyebrow">BALL BY BALL</p>
                   <h2>Live Commentary</h2>
                 </div>
-                <span className="count-badge">{balls.length} BALLS</span>
+                <span className="count-badge">LATEST {Math.min(balls.length, 10)} BALLS</span>
               </div>
 
               <div
