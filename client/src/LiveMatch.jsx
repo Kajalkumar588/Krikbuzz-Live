@@ -8,6 +8,7 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 function LiveMatch() {
   const [connected, setConnected] = useState(socket.connected);
   const [score, setScore] = useState("Loading...");
+  const [battingTeamName, setBattingTeamName] = useState("India");
   const [balls, setBalls] = useState([]);
   const [chats, setChats] = useState([]);
   const [error, setError] = useState("");
@@ -59,7 +60,7 @@ function LiveMatch() {
 
         const match = matchData.match;
         const team = match[match.battingTeam];
-
+        setBattingTeamName(team.name);   
         setScore(
           `${team.name}: ${team.score}/${team.wickets} (${match.currentOver}.${match.currentBall} overs)`
         );
@@ -115,7 +116,7 @@ function LiveMatch() {
 
     const onScoreUpdate = (match) => {
       const team = match[match.battingTeam];
-
+      setBattingTeamName(team.name);
       setScore(
         `${team.name}: ${team.score}/${team.wickets} (${match.currentOver}.${match.currentBall} overs)`
       );
@@ -417,7 +418,7 @@ function LiveMatch() {
               </div>
 
               <p className="muted">
-                How many runs will India score in the next over?
+                How many runs will {battingTeamName} score in the next over?
               </p>
 
               <div className="prediction-options">
