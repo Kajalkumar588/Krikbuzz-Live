@@ -70,8 +70,38 @@ function LiveMatch() {
         setError(err.message);
       }
     };
+    const onConnect = async () => {
+      setConnected(true);
 
-    const onConnect = () => setConnected(true);
+     // Rejoin match after every connection
+      socket.emit("join-match", MATCH_ID);
+
+       // Recover missed balls after reconnect
+      try {
+       const response = await fetch(`${API_URL}/api/balls/${MATCH_ID}`);
+
+      if (!response.ok) return;
+
+     const data = await response.json();
+
+     setBalls((previous) => {
+      const merged = [...previous];
+
+      (data.balls || []).forEach((ball) => {
+        if (!merged.some((item) => item._id === ball._id)) {
+          merged.push(ball);
+        }
+      });
+
+       return merged.sort(
+        (a, b) => a.innings - b.innings || a.sequence - b.sequence
+      );
+     });
+     } catch (error) {
+     console.error("Unable to recover missed balls:", error);
+      }
+     };
+    
     const onDisconnect = () => setConnected(false);
 
     const onNewBall = (ball) => {
@@ -107,9 +137,9 @@ function LiveMatch() {
     socket.on("new-message", onNewMessage);
 
     if (socket.connected) {
-      socket.emit("join-match", MATCH_ID);
+     onConnect();
     } else {
-      socket.connect();
+    socket.connect();
     }
 
     loadData();

@@ -1,3 +1,4 @@
+import { startBallSimulator } from "./simulator/ballSimulator.js";
 import registerMatchSocket from "./sockets/matchSocket.js";
 import dotenv from "dotenv";
 dotenv.config();
@@ -27,7 +28,7 @@ registerMatchSocket(io);
 const startServer = async () => {
   try {
     await connectDB();
-
+    startBallSimulator(io); 
     httpServer.listen(PORT, () => {
       console.log(`Krikbuzz server running on port ${PORT}`);
     });
