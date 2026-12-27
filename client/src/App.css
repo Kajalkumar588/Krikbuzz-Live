@@ -269,6 +269,11 @@ button {
 .ball-list {
   display: grid;
   gap: 10px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #b7f34a #172337;
 }
 
 .ball-item {

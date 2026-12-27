@@ -369,11 +369,15 @@ function LiveMatch() {
                 <span className="count-badge">{balls.length} BALLS</span>
               </div>
 
-              <div className="ball-list">
+              <div
+                 className="ball-list"
+                style={{ maxHeight: "420px", overflowY: "auto" }}
+                 >
+              
                 {balls.length === 0 ? (
                   <p className="empty-state">No ball updates yet.</p>
                 ) : (
-                  [...balls].reverse().map((ball) => (
+                  [...balls].slice(-10).reverse().map((ball) => (
                     <div className="ball-item" key={ball._id}>
                       <div
                         className={`ball-number ${
